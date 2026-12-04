@@ -17,3 +17,6 @@ bin/
 
 # OS
 .DS_Store
+
+# Installed skills
+.pi/skills/
