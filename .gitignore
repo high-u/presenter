@@ -9,6 +9,7 @@ dist/
 
 # Slides, audio & voice models
 *.pdf
+!examples/*.pdf
 *.wav
 *.gguf
 

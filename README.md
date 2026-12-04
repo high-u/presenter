@@ -73,7 +73,7 @@ cd server
 PRESENTER_PORT=3000 \
   SPEECH_API_BASE_URL=http://127.0.0.1:8081 \
   CLIENT_PUBLIC_DIR=../client/dist \
-  npm start -- <PDF ファイルのパス>
+  npm start -- ../examples/presenter.pdf
 ```
 
 ### pi
