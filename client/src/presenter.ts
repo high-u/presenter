@@ -35,7 +35,12 @@ type WsCommand = (
   | { type: "next" }
   | { type: "prev" }
   | { type: "goto"; page: number }
-  | { type: "playAudio"; audioBase64: string; mimeType: string }
+  | {
+      type: "playAudio";
+      audioBase64: string;
+      mimeType: string;
+      delayMs: number;
+    }
 ) & {
   requestId: string;
 };
@@ -120,6 +125,12 @@ async function extractPageText(
   return lines.join("\n").trim();
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
 function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const binaryString = atob(base64);
   const bytes = new Uint8Array(binaryString.length);
@@ -135,6 +146,7 @@ export function createPresenterApp(): PresenterAppData {
   let audioContext: AudioContext | null = null;
   let ws: WebSocket | null = null;
   let reconnectTimer: number | null = null;
+  let playbackChain: Promise<unknown> = Promise.resolve();
 
   return {
     loading: true,
@@ -289,9 +301,6 @@ export function createPresenterApp(): PresenterAppData {
         "Audio is not enabled in the browser yet. Click the start button in the viewer first.",
       );
     }
-    if (app.speaking) {
-      throw new Error("Audio playback is already in progress.");
-    }
     if (audioContext.state === "suspended") {
       await audioContext.resume();
     }
@@ -375,7 +384,12 @@ export function createPresenterApp(): PresenterAppData {
       }
 
       case "playAudio": {
-        return playAudioBase64(app, command.audioBase64);
+        // 前の音声の再生が終わってから、指定の時間だけ待って次の音声を再生する。
+        const playback = playbackChain
+          .then(() => wait(command.delayMs))
+          .then(() => playAudioBase64(app, command.audioBase64));
+        playbackChain = playback.catch(() => undefined);
+        return playback;
       }
     }
   }
