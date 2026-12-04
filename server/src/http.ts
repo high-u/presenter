@@ -1,0 +1,293 @@
+import fs from "node:fs";
+import type http from "node:http";
+import path from "node:path";
+import type { ServerConfig } from "./config.ts";
+import { synthesizeSpeech } from "./tts.ts";
+import { BrowserNotConnectedError, type WsBridge } from "./ws-bridge.ts";
+
+interface PageResult {
+  page: number;
+  totalPages: number;
+  text: string;
+}
+
+interface BrowserStatusData {
+  page: number;
+  totalPages: number;
+  text: string;
+  audioReady: boolean;
+  speaking: boolean;
+}
+
+interface StatusResponse extends BrowserStatusData {
+  file: string;
+  connected: boolean;
+}
+
+interface AllPagesData {
+  totalPages: number;
+  pages: Array<{ page: number; text: string }>;
+}
+
+interface AllPagesResponse extends AllPagesData {
+  file: string;
+}
+
+interface PlayAudioData {
+  durationMs: number;
+}
+
+interface SpeakResponse {
+  ok: true;
+  text: string;
+  durationMs: number;
+}
+
+interface ErrorResponse {
+  error: string;
+}
+
+const COMMAND_TIMEOUT_MS = 15_000;
+const ALL_PAGES_TIMEOUT_MS = 30_000;
+const SPEAK_TIMEOUT_MS = 180_000;
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".wasm": "application/wasm",
+  ".map": "application/json; charset=utf-8",
+};
+
+function sendJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  body: unknown,
+): void {
+  const json = JSON.stringify(body);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(json),
+  });
+  res.end(json);
+}
+
+function sendError(
+  res: http.ServerResponse,
+  statusCode: number,
+  message: string,
+): void {
+  const body: ErrorResponse = { error: message };
+  sendJson(res, statusCode, body);
+}
+
+async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf-8").trim();
+  if (raw === "") {
+    throw new Error("Request body must not be empty.");
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error("Request body must be valid JSON.");
+  }
+}
+
+function serveStaticFile(res: http.ServerResponse, filePath: string): void {
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext];
+  if (contentType === undefined) {
+    sendError(res, 415, `Unsupported static file extension: ${ext}`);
+    return;
+  }
+
+  const stat = fs.statSync(filePath);
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": stat.size,
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+function resolveStaticPath(
+  clientPublicDir: string,
+  pathname: string,
+): string | null {
+  const relative =
+    pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const resolved = path.resolve(clientPublicDir, relative);
+  if (
+    !resolved.startsWith(`${clientPublicDir}${path.sep}`) &&
+    resolved !== clientPublicDir
+  ) {
+    return null;
+  }
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    return null;
+  }
+  return resolved;
+}
+
+export function createRequestHandler(
+  config: ServerConfig,
+  bridge: WsBridge,
+): http.RequestListener {
+  return (req, res) => {
+    void handleRequest(req, res, config, bridge);
+  };
+}
+
+async function handleRequest(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  config: ServerConfig,
+  bridge: WsBridge,
+): Promise<void> {
+  const method = req.method ?? "GET";
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const pathname = url.pathname;
+
+  try {
+    if (method === "GET" && pathname === "/pdf") {
+      const stat = fs.statSync(config.pdfPath);
+      res.writeHead(200, {
+        "Content-Type": "application/pdf",
+        "Content-Length": stat.size,
+        "Content-Disposition": "inline",
+        "Cache-Control": "no-store",
+      });
+      fs.createReadStream(config.pdfPath).pipe(res);
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/status") {
+      const data = await bridge.sendCommand<BrowserStatusData>(
+        { type: "status" },
+        COMMAND_TIMEOUT_MS,
+      );
+      const response: StatusResponse = {
+        ...data,
+        file: config.pdfFileName,
+        connected: true,
+      };
+      sendJson(res, 200, response);
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/pages") {
+      const data = await bridge.sendCommand<AllPagesData>(
+        { type: "getAllPages" },
+        ALL_PAGES_TIMEOUT_MS,
+      );
+      const response: AllPagesResponse = {
+        ...data,
+        file: config.pdfFileName,
+      };
+      sendJson(res, 200, response);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/next") {
+      const data = await bridge.sendCommand<PageResult>(
+        { type: "next" },
+        COMMAND_TIMEOUT_MS,
+      );
+      sendJson(res, 200, data);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/prev") {
+      const data = await bridge.sendCommand<PageResult>(
+        { type: "prev" },
+        COMMAND_TIMEOUT_MS,
+      );
+      sendJson(res, 200, data);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/goto") {
+      const body = await readJsonBody(req);
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("page" in body) ||
+        typeof body.page !== "number" ||
+        !Number.isInteger(body.page) ||
+        body.page < 1
+      ) {
+        sendError(res, 400, 'Body must be JSON with positive integer "page".');
+        return;
+      }
+      const data = await bridge.sendCommand<PageResult>(
+        { type: "goto", page: body.page },
+        COMMAND_TIMEOUT_MS,
+      );
+      sendJson(res, 200, data);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/speak") {
+      const body = await readJsonBody(req);
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("text" in body) ||
+        typeof body.text !== "string" ||
+        body.text.trim() === ""
+      ) {
+        sendError(res, 400, 'Body must be JSON with non-empty string "text".');
+        return;
+      }
+
+      if (!bridge.isConnected()) {
+        throw new BrowserNotConnectedError();
+      }
+
+      const wavBuffer = await synthesizeSpeech(
+        body.text,
+        config.speechApiBaseUrl,
+      );
+      const playResult = await bridge.sendCommand<PlayAudioData>(
+        {
+          type: "playAudio",
+          audioBase64: wavBuffer.toString("base64"),
+          mimeType: "audio/wav",
+        },
+        SPEAK_TIMEOUT_MS,
+      );
+
+      const response: SpeakResponse = {
+        ok: true,
+        text: body.text.trim(),
+        durationMs: playResult.durationMs,
+      };
+      sendJson(res, 200, response);
+      return;
+    }
+
+    if (method === "GET") {
+      const staticPath = resolveStaticPath(config.clientPublicDir, pathname);
+      if (staticPath !== null) {
+        serveStaticFile(res, staticPath);
+        return;
+      }
+    }
+
+    sendError(res, 404, `Not found: ${method} ${pathname}`);
+  } catch (err) {
+    if (err instanceof BrowserNotConnectedError) {
+      sendError(res, 503, err.message);
+      return;
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    sendError(res, 500, message);
+  }
+}

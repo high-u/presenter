@@ -1,0 +1,29 @@
+{
+  "name": "presenter-client",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "check": "biome check .",
+    "format": "biome check --write ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "private": "true",
+  "dependencies": {
+    "alpinejs": "^3.17.6",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/alpinejs": "^3.17.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "defaultProvider": "llamacpp",
+  "defaultModel": "gemma-4-26b-a4b-it",
+  "lastChangelogVersion": "1.8.0"
+}

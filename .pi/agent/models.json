@@ -1,0 +1,15 @@
+{
+  "providers": {
+    "llamacpp": {
+      "baseUrl": "http://127.0.0.1:9931/v1",
+      "api": "openai-completions",
+      "apiKey": "not-needed",
+      "models": [
+        {
+          "id": "gemma-4-26b-a4b-it",
+          "contextWindow": 262144
+        }
+      ]
+    }
+  }
+}

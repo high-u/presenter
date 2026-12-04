@@ -1,0 +1,19 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+
+# Logs & environment
+*.log
+.env
+.env.*
+
+# Slides, audio & voice models
+*.pdf
+*.wav
+*.gguf
+
+# Tool binaries
+bin/
+
+# OS
+.DS_Store
