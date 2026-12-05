@@ -13,10 +13,25 @@
       @keydown.window.arrow-left.prevent="prevPage()"
       @resize.window.debounce.150ms="rerenderCurrentPage()"
     >
-      <canvas class="slide-canvas" x-ref="pdfCanvas"></canvas>
+      <canvas class="slide-canvas" x-ref="pdfCanvas" x-show="openedSlide !== null"></canvas>
+
+      <div class="slide-list" x-ref="slideList" x-show="openedSlide === null">
+        <p class="slide-list-empty" x-show="!loading && slides.length === 0" x-cloak>
+          スライドがありません
+        </p>
+        <template x-for="entry in slides" :key="entry.slide">
+          <figure class="slide-item">
+            <canvas class="slide-thumbnail" :data-file="entry.file"></canvas>
+            <figcaption class="slide-caption">
+              <span class="slide-number" x-text="entry.slide"></span>
+              <span x-text="entry.file"></span>
+            </figcaption>
+          </figure>
+        </template>
+      </div>
 
       <div class="overlay" x-show="loading" x-cloak>
-        <p class="overlay-message">PDF を読み込み中...</p>
+        <p class="overlay-message">読み込み中...</p>
       </div>
 
       <div class="overlay" x-show="!loading && !audioReady && errorMessage === ''" x-cloak>
