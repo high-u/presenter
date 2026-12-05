@@ -50,23 +50,35 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf-8");
 }
 
-function parsePage(raw: string | undefined): number {
+function parsePositiveInt(
+  command: string,
+  name: string,
+  raw: string | undefined,
+): number {
   if (raw === undefined || !/^\d+$/.test(raw)) {
-    throw new Error(`goto requires a positive integer page: "${raw ?? ""}"`);
+    throw new Error(
+      `${command} requires a positive integer ${name}: "${raw ?? ""}"`,
+    );
   }
-  const page = Number.parseInt(raw, 10);
-  if (page < 1) {
-    throw new Error(`goto requires a positive integer page: "${raw}"`);
+  const value = Number.parseInt(raw, 10);
+  if (value < 1) {
+    throw new Error(`${command} requires a positive integer ${name}: "${raw}"`);
   }
-  return page;
+  return value;
 }
 
 const USAGE =
-  "Usage: presenter.ts <status|pages|next|prev|goto <page>|speak>  (speak reads text from stdin)";
+  "Usage: presenter.ts <slides|open <slide>|status|pages|next|prev|goto <page>|speak>  (speak reads text from stdin)";
 
 async function run(args: string[]): Promise<unknown> {
   const [command, ...rest] = args;
   switch (command) {
+    case "slides":
+      return callPresenterApi("GET", "/api/slides", undefined);
+    case "open":
+      return callPresenterApi("POST", "/api/open", {
+        slide: parsePositiveInt("open", "slide", rest[0]),
+      });
     case "status":
       return callPresenterApi("GET", "/api/status", undefined);
     case "pages":
@@ -77,7 +89,7 @@ async function run(args: string[]): Promise<unknown> {
       return callPresenterApi("POST", "/api/prev", undefined);
     case "goto":
       return callPresenterApi("POST", "/api/goto", {
-        page: parsePage(rest[0]),
+        page: parsePositiveInt("goto", "page", rest[0]),
       });
     case "speak": {
       const text = (await readStdin()).trim();

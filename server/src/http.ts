@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import type { ServerConfig } from "./config.ts";
+import { listSlides, resolveSlidePath, type SlideEntry } from "./slides.ts";
 import { splitSentences, synthesizeSpeech } from "./tts.ts";
 import { BrowserNotConnectedError, type WsBridge } from "./ws-bridge.ts";
 
@@ -11,26 +12,34 @@ interface PageResult {
   text: string;
 }
 
+interface OpenResult extends PageResult {
+  slide: number;
+  file: string;
+}
+
 interface BrowserStatusData {
-  page: number;
-  totalPages: number;
-  text: string;
+  slide: number | null;
+  file: string | null;
+  page: number | null;
+  totalPages: number | null;
+  text: string | null;
   audioReady: boolean;
   speaking: boolean;
 }
 
 interface StatusResponse extends BrowserStatusData {
-  file: string;
   connected: boolean;
 }
 
 interface AllPagesData {
+  slide: number;
+  file: string;
   totalPages: number;
   pages: Array<{ page: number; text: string }>;
 }
 
-interface AllPagesResponse extends AllPagesData {
-  file: string;
+interface SlidesResponse {
+  slides: SlideEntry[];
 }
 
 interface PlayAudioData {
@@ -162,15 +171,69 @@ async function handleRequest(
   const pathname = url.pathname;
 
   try {
-    if (method === "GET" && pathname === "/pdf") {
-      const stat = fs.statSync(config.pdfPath);
+    if (method === "GET" && pathname.startsWith("/slides/")) {
+      let file: string;
+      try {
+        file = decodeURIComponent(pathname.slice("/slides/".length));
+      } catch {
+        sendError(res, 400, `Invalid slide path: ${pathname}`);
+        return;
+      }
+      const slidePath = resolveSlidePath(config.slidesDir, file);
+      if (slidePath === null) {
+        sendError(res, 404, `Slide file not found: ${file}`);
+        return;
+      }
+      const stat = fs.statSync(slidePath);
       res.writeHead(200, {
         "Content-Type": "application/pdf",
         "Content-Length": stat.size,
         "Content-Disposition": "inline",
         "Cache-Control": "no-store",
       });
-      fs.createReadStream(config.pdfPath).pipe(res);
+      fs.createReadStream(slidePath).pipe(res);
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/slides") {
+      const response: SlidesResponse = {
+        slides: listSlides(config.slidesDir),
+      };
+      sendJson(res, 200, response);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/open") {
+      const body = await readJsonBody(req);
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("slide" in body) ||
+        typeof body.slide !== "number" ||
+        !Number.isInteger(body.slide) ||
+        body.slide < 1
+      ) {
+        sendError(res, 400, 'Body must be JSON with positive integer "slide".');
+        return;
+      }
+      const slideNumber = body.slide;
+      const entry = listSlides(config.slidesDir).find(
+        (s) => s.slide === slideNumber,
+      );
+      if (entry === undefined) {
+        sendError(res, 404, `Slide ${slideNumber} not found.`);
+        return;
+      }
+      const data = await bridge.sendCommand<OpenResult>(
+        {
+          type: "open",
+          slide: entry.slide,
+          file: entry.file,
+          url: `/slides/${encodeURIComponent(entry.file)}`,
+        },
+        COMMAND_TIMEOUT_MS,
+      );
+      sendJson(res, 200, data);
       return;
     }
 
@@ -182,7 +245,6 @@ async function handleRequest(
       const response: StatusResponse = {
         ...data,
         speaking: speech.speaking,
-        file: config.pdfFileName,
         connected: true,
       };
       sendJson(res, 200, response);
@@ -194,11 +256,7 @@ async function handleRequest(
         { type: "getAllPages" },
         ALL_PAGES_TIMEOUT_MS,
       );
-      const response: AllPagesResponse = {
-        ...data,
-        file: config.pdfFileName,
-      };
-      sendJson(res, 200, response);
+      sendJson(res, 200, data);
       return;
     }
 

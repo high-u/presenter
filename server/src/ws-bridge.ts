@@ -9,6 +9,7 @@ export type WsCommandPayload =
   | { type: "next" }
   | { type: "prev" }
   | { type: "goto"; page: number }
+  | { type: "open"; slide: number; file: string; url: string }
   | {
       type: "playAudio";
       audioBase64: string;

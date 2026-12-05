@@ -7,10 +7,22 @@ interface PageResult {
   text: string;
 }
 
+interface SlideEntry {
+  slide: number;
+  file: string;
+}
+
+interface OpenResult extends PageResult {
+  slide: number;
+  file: string;
+}
+
 interface BrowserStatusData {
-  page: number;
-  totalPages: number;
-  text: string;
+  slide: number | null;
+  file: string | null;
+  page: number | null;
+  totalPages: number | null;
+  text: string | null;
   audioReady: boolean;
   speaking: boolean;
 }
@@ -21,6 +33,8 @@ interface PageTextEntry {
 }
 
 interface AllPagesData {
+  slide: number;
+  file: string;
   totalPages: number;
   pages: PageTextEntry[];
 }
@@ -35,6 +49,7 @@ type WsCommand = (
   | { type: "next" }
   | { type: "prev" }
   | { type: "goto"; page: number }
+  | { type: "open"; slide: number; file: string; url: string }
   | {
       type: "playAudio";
       audioBase64: string;
@@ -54,8 +69,12 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 interface AlpineMagicRefs {
   $refs: {
     pdfCanvas?: HTMLCanvasElement;
+    slideList?: HTMLElement;
   };
+  $nextTick(): Promise<void>;
 }
+
+const THUMBNAIL_WIDTH = 512;
 
 export interface PresenterAppData {
   loading: boolean;
@@ -65,6 +84,8 @@ export interface PresenterAppData {
   currentPage: number;
   totalPages: number;
   errorMessage: string;
+  slides: SlideEntry[];
+  openedSlide: number | null;
   init(): Promise<void>;
   enableAudio(): Promise<void>;
   nextPage(): Promise<void>;
@@ -141,7 +162,10 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 }
 
 export function createPresenterApp(): PresenterAppData {
+  // 開いているスライドだけを保持する。
+  let pdfLoadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
   let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
+  let openedFile: string | null = null;
   let renderTask: pdfjsLib.RenderTask | null = null;
   let audioContext: AudioContext | null = null;
   let ws: WebSocket | null = null;
@@ -156,16 +180,23 @@ export function createPresenterApp(): PresenterAppData {
     currentPage: 1,
     totalPages: 0,
     errorMessage: "",
+    slides: [],
+    openedSlide: null,
 
     async init(this: PresenterAppData & AlpineMagicRefs): Promise<void> {
       try {
-        const loadingTask = pdfjsLib.getDocument({ url: "/pdf" });
-        pdfDoc = await loadingTask.promise;
-        this.totalPages = pdfDoc.numPages;
-        this.currentPage = 1;
-        await renderPage(this, 1);
+        const response = await fetch("/api/slides");
+        if (!response.ok) {
+          throw new Error(
+            `Failed to load slide list (${response.status}): ${await response.text()}`,
+          );
+        }
+        const data = (await response.json()) as { slides: SlideEntry[] };
+        this.slides = data.slides;
         this.loading = false;
         connectWebSocket(this);
+        await this.$nextTick();
+        await renderThumbnails(this);
       } catch (err) {
         this.loading = false;
         this.errorMessage = err instanceof Error ? err.message : String(err);
@@ -268,6 +299,65 @@ export function createPresenterApp(): PresenterAppData {
     }
   }
 
+  async function renderThumbnails(
+    app: PresenterAppData & AlpineMagicRefs,
+  ): Promise<void> {
+    const list = app.$refs.slideList;
+    if (list === undefined) {
+      throw new Error("Slide list element is not mounted.");
+    }
+    const canvases =
+      list.querySelectorAll<HTMLCanvasElement>("canvas[data-file]");
+    for (const canvas of canvases) {
+      const file = canvas.dataset.file;
+      if (file === undefined) {
+        continue;
+      }
+      const task = pdfjsLib.getDocument({
+        url: `/slides/${encodeURIComponent(file)}`,
+      });
+      const doc = await task.promise;
+      try {
+        const page = await doc.getPage(1);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = THUMBNAIL_WIDTH / baseViewport.width;
+        const dpr = window.devicePixelRatio || 1;
+        const viewport = page.getViewport({ scale: scale * dpr });
+        const context = canvas.getContext("2d");
+        if (context === null) {
+          throw new Error("Failed to get 2D rendering context.");
+        }
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        canvas.style.width = `${THUMBNAIL_WIDTH}px`;
+        canvas.style.height = `${Math.floor(baseViewport.height * scale)}px`;
+        await page.render({ canvas, canvasContext: context, viewport }).promise;
+      } finally {
+        await task.destroy();
+      }
+    }
+  }
+
+  async function openSlide(
+    app: PresenterAppData & AlpineMagicRefs,
+    slide: number,
+    file: string,
+    url: string,
+  ): Promise<OpenResult> {
+    const task = pdfjsLib.getDocument({ url });
+    const doc = await task.promise;
+    if (pdfLoadingTask !== null) {
+      await pdfLoadingTask.destroy();
+    }
+    pdfLoadingTask = task;
+    pdfDoc = doc;
+    openedFile = file;
+    app.openedSlide = slide;
+    app.totalPages = doc.numPages;
+    const result = await goToPage(app, 1);
+    return { slide, file, ...result };
+  }
+
   async function goToPage(
     app: PresenterAppData & AlpineMagicRefs,
     pageNumber: number,
@@ -335,23 +425,41 @@ export function createPresenterApp(): PresenterAppData {
     app: PresenterAppData & AlpineMagicRefs,
     command: WsCommand,
   ): Promise<unknown> {
-    if (pdfDoc === null) {
-      throw new Error("PDF document is not loaded.");
+    if (command.type === "status") {
+      const opened = pdfDoc !== null && app.openedSlide !== null;
+      const status: BrowserStatusData = {
+        slide: opened ? app.openedSlide : null,
+        file: opened ? openedFile : null,
+        page: opened ? app.currentPage : null,
+        totalPages: opened ? app.totalPages : null,
+        text:
+          pdfDoc !== null && opened
+            ? await extractPageText(pdfDoc, app.currentPage)
+            : null,
+        audioReady: app.audioReady,
+        speaking: app.speaking,
+      };
+      return status;
+    }
+
+    if (command.type === "open") {
+      return openSlide(app, command.slide, command.file, command.url);
+    }
+
+    if (command.type === "playAudio") {
+      // 前の音声の再生が終わってから、指定の時間だけ待って次の音声を再生する。
+      const playback = playbackChain
+        .then(() => wait(command.delayMs))
+        .then(() => playAudioBase64(app, command.audioBase64));
+      playbackChain = playback.catch(() => undefined);
+      return playback;
+    }
+
+    if (pdfDoc === null || app.openedSlide === null || openedFile === null) {
+      throw new Error("No slide is open. Open a slide first.");
     }
 
     switch (command.type) {
-      case "status": {
-        const text = await extractPageText(pdfDoc, app.currentPage);
-        const status: BrowserStatusData = {
-          page: app.currentPage,
-          totalPages: app.totalPages,
-          text,
-          audioReady: app.audioReady,
-          speaking: app.speaking,
-        };
-        return status;
-      }
-
       case "getAllPages": {
         const pages: PageTextEntry[] = [];
         for (let i = 1; i <= app.totalPages; i += 1) {
@@ -359,6 +467,8 @@ export function createPresenterApp(): PresenterAppData {
           pages.push({ page: i, text });
         }
         const result: AllPagesData = {
+          slide: app.openedSlide,
+          file: openedFile,
           totalPages: app.totalPages,
           pages,
         };
@@ -381,15 +491,6 @@ export function createPresenterApp(): PresenterAppData {
 
       case "goto": {
         return goToPage(app, command.page);
-      }
-
-      case "playAudio": {
-        // 前の音声の再生が終わってから、指定の時間だけ待って次の音声を再生する。
-        const playback = playbackChain
-          .then(() => wait(command.delayMs))
-          .then(() => playAudioBase64(app, command.audioBase64));
-        playbackChain = playback.catch(() => undefined);
-        return playback;
       }
     }
   }

@@ -1,6 +1,6 @@
 # presenter
 
-PDF スライドをブラウザに表示し、エージェントが音声で発表する。
+フォルダ内の PDF スライドをブラウザに表示し、エージェントが音声で発表する。
 
 ## 前提条件
 
@@ -68,13 +68,17 @@ CUDA_VISIBLE_DEVICES=0 \
 
 ### presenter
 
+引数には、スライド（PDF）を置いたフォルダを指定する。フォルダ直下の PDF が一覧に並ぶ。
+
 ```
 cd server
 PRESENTER_PORT=3000 \
   SPEECH_API_BASE_URL=http://127.0.0.1:8081 \
   CLIENT_PUBLIC_DIR=../client/dist \
-  npm start -- ../examples/presenter.pdf
+  npm start -- ../examples
 ```
+
+文と文の間は、環境変数 `SPEECH_SENTENCE_PAUSE_MS`（ミリ秒）で変えられる。指定しない場合は 700。
 
 ### pi
 
@@ -86,10 +90,10 @@ PRESENTER_API_BASE_URL=http://127.0.0.1:3000 \
 
 ## 実行
 
-1. Chrome で http://127.0.0.1:3000 を開き、「音声を有効にして開始」を押す。
-2. pi で指示する。
+1. Chrome で http://127.0.0.1:3000 を開き、「音声を有効にして開始」を押す。スライドの一覧が表示される。
+2. pi で指示する。スライドはエージェントが一覧から選んで開く。
 
 ```
-プレゼンをはじめて
+presenter のスライドでプレゼンをはじめて
 ```
 

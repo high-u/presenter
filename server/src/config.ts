@@ -4,13 +4,12 @@ import path from "node:path";
 export interface ServerConfig {
   port: number;
   speechApiBaseUrl: string;
-  pdfPath: string;
-  pdfFileName: string;
+  slidesDir: string;
   clientPublicDir: string;
   sentencePauseMs: number;
 }
 
-const DEFAULT_SENTENCE_PAUSE_MS = 500;
+const DEFAULT_SENTENCE_PAUSE_MS = 700;
 
 function parseSentencePauseMs(raw: string | undefined): number {
   if (raw === undefined || raw.trim() === "") {
@@ -57,28 +56,21 @@ function normalizeServerUrl(label: string, value: string): string {
   return value.replace(/\/$/, "");
 }
 
-function resolvePdfPath(argv: string[]): {
-  pdfPath: string;
-  pdfFileName: string;
-} {
+function resolveSlidesDir(argv: string[]): string {
   const rawPath = argv[2];
   if (rawPath === undefined || rawPath.trim() === "") {
     throw new Error(
-      "PDF file path argument is required. Usage: node server/src/index.ts <path-to-pdf>",
+      "Slides folder path argument is required. Usage: node server/src/index.ts <path-to-slides-folder>",
     );
   }
-  const pdfPath = path.resolve(rawPath);
-  if (!fs.existsSync(pdfPath)) {
-    throw new Error(`PDF file does not exist: ${pdfPath}`);
+  const slidesDir = path.resolve(rawPath);
+  if (!fs.existsSync(slidesDir)) {
+    throw new Error(`Slides folder does not exist: ${slidesDir}`);
   }
-  const stat = fs.statSync(pdfPath);
-  if (!stat.isFile()) {
-    throw new Error(`PDF path is not a file: ${pdfPath}`);
+  if (!fs.statSync(slidesDir).isDirectory()) {
+    throw new Error(`Slides path is not a folder: ${slidesDir}`);
   }
-  return {
-    pdfPath,
-    pdfFileName: path.basename(pdfPath),
-  };
+  return slidesDir;
 }
 
 function resolveClientPublicDir(rawDir: string): string {
@@ -96,7 +88,7 @@ export function loadConfig(argv: string[] = process.argv): ServerConfig {
     "SPEECH_API_BASE_URL",
     requireEnv("SPEECH_API_BASE_URL"),
   );
-  const { pdfPath, pdfFileName } = resolvePdfPath(argv);
+  const slidesDir = resolveSlidesDir(argv);
   const clientPublicDir = resolveClientPublicDir(
     requireEnv("CLIENT_PUBLIC_DIR"),
   );
@@ -107,8 +99,7 @@ export function loadConfig(argv: string[] = process.argv): ServerConfig {
   return {
     port,
     speechApiBaseUrl,
-    pdfPath,
-    pdfFileName,
+    slidesDir,
     clientPublicDir,
     sentencePauseMs,
   };
