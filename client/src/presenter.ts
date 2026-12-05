@@ -162,7 +162,6 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
 }
 
 export function createPresenterApp(): PresenterAppData {
-  // 開いているスライドだけを保持する。
   let pdfLoadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
   let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
   let openedFile: string | null = null;
@@ -447,7 +446,6 @@ export function createPresenterApp(): PresenterAppData {
     }
 
     if (command.type === "playAudio") {
-      // 前の音声の再生が終わってから、指定の時間だけ待って次の音声を再生する。
       const playback = playbackChain
         .then(() => wait(command.delayMs))
         .then(() => playAudioBase64(app, command.audioBase64));

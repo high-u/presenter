@@ -1,7 +1,3 @@
-/**
- * 読み上げテキストを、文末記号（。．！？!?）と改行で文に区切る。
- * 文末記号や閉じ括弧が続く場合は、まとめて前の文に含める。
- */
 export function splitSentences(text: string): string[] {
   return text
     .split(/(?<=[。．！？!?])(?![。．！？!?」』）)])|\r?\n/)
@@ -9,11 +5,6 @@ export function splitSentences(text: string): string[] {
     .filter((sentence) => sentence !== "");
 }
 
-/**
- * speech.cpp (`speech serve irodori-tts`) でテキストを WAV 音声に変換する。
- * voice や instructions などはサーバー起動時の設定をそのまま使う。
- * フォールバックは一切行わず、エラー時は即座に例外を投げる。
- */
 export async function synthesizeSpeech(
   text: string,
   baseUrl: string,

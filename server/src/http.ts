@@ -322,8 +322,6 @@ async function handleRequest(
 
       speech.speaking = true;
       try {
-        // 1 文ずつ合成し、できた順にブラウザへ送る。
-        // ブラウザは届いた順に再生し、各文の再生が終わったときに応答する。
         const playbacks: Promise<PlayAudioData>[] = [];
         for (const sentence of splitSentences(body.text)) {
           const wavBuffer = await synthesizeSpeech(
@@ -335,13 +333,10 @@ async function handleRequest(
               type: "playAudio",
               audioBase64: wavBuffer.toString("base64"),
               mimeType: "audio/wav",
-              // 文の間をあける。最初の文は待たずに再生する。
               delayMs: playbacks.length === 0 ? 0 : config.sentencePauseMs,
             },
             SPEAK_TIMEOUT_MS,
           );
-          // 途中で合成に失敗した場合、送信済みの再生結果は待たない。
-          // そのとき未処理の reject にならないようにしておく。
           playback.catch(() => undefined);
           playbacks.push(playback);
         }

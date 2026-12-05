@@ -6,10 +6,6 @@ export interface SlideEntry {
   file: string;
 }
 
-/**
- * フォルダ直下の PDF をファイル名順に並べ、1 始まりの番号を付けて返す。
- * 呼ぶたびにフォルダを読むので、ファイルの追加や削除は再起動なしで反映される。
- */
 export function listSlides(slidesDir: string): SlideEntry[] {
   return fs
     .readdirSync(slidesDir, { withFileTypes: true })
@@ -19,10 +15,6 @@ export function listSlides(slidesDir: string): SlideEntry[] {
     .map((file, index) => ({ slide: index + 1, file }));
 }
 
-/**
- * ファイル名から、フォルダ直下の PDF のパスを返す。
- * フォルダの外や直下以外を指す名前、存在しないファイルは null を返す。
- */
 export function resolveSlidePath(
   slidesDir: string,
   file: string,
