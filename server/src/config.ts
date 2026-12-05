@@ -7,6 +7,22 @@ export interface ServerConfig {
   pdfPath: string;
   pdfFileName: string;
   clientPublicDir: string;
+  sentencePauseMs: number;
+}
+
+const DEFAULT_SENTENCE_PAUSE_MS = 500;
+
+function parseSentencePauseMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_SENTENCE_PAUSE_MS;
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(
+      `SPEECH_SENTENCE_PAUSE_MS must be a non-negative integer: "${trimmed}"`,
+    );
+  }
+  return Number.parseInt(trimmed, 10);
 }
 
 function requireEnv(name: string): string {
@@ -84,6 +100,9 @@ export function loadConfig(argv: string[] = process.argv): ServerConfig {
   const clientPublicDir = resolveClientPublicDir(
     requireEnv("CLIENT_PUBLIC_DIR"),
   );
+  const sentencePauseMs = parseSentencePauseMs(
+    process.env.SPEECH_SENTENCE_PAUSE_MS,
+  );
 
   return {
     port,
@@ -91,5 +110,6 @@ export function loadConfig(argv: string[] = process.argv): ServerConfig {
     pdfPath,
     pdfFileName,
     clientPublicDir,
+    sentencePauseMs,
   };
 }

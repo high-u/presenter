@@ -7,7 +7,7 @@
       "models": [
         {
           "id": "gemma-4-26b-a4b-it",
-          "contextWindow": 262144
+          "contextWindow": 32768
         }
       ]
     }

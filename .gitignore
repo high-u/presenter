@@ -9,6 +9,7 @@ dist/
 
 # Slides, audio & voice models
 *.pdf
+!examples/*.pdf
 *.wav
 *.gguf
 
@@ -17,3 +18,6 @@ bin/
 
 # OS
 .DS_Store
+
+# Installed skills
+.pi/skills/

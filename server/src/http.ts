@@ -2,7 +2,7 @@ import fs from "node:fs";
 import type http from "node:http";
 import path from "node:path";
 import type { ServerConfig } from "./config.ts";
-import { synthesizeSpeech } from "./tts.ts";
+import { splitSentences, synthesizeSpeech } from "./tts.ts";
 import { BrowserNotConnectedError, type WsBridge } from "./ws-bridge.ts";
 
 interface PageResult {
@@ -136,12 +136,17 @@ function resolveStaticPath(
   return resolved;
 }
 
+interface SpeechState {
+  speaking: boolean;
+}
+
 export function createRequestHandler(
   config: ServerConfig,
   bridge: WsBridge,
 ): http.RequestListener {
+  const speech: SpeechState = { speaking: false };
   return (req, res) => {
-    void handleRequest(req, res, config, bridge);
+    void handleRequest(req, res, config, bridge, speech);
   };
 }
 
@@ -150,6 +155,7 @@ async function handleRequest(
   res: http.ServerResponse,
   config: ServerConfig,
   bridge: WsBridge,
+  speech: SpeechState,
 ): Promise<void> {
   const method = req.method ?? "GET";
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -175,6 +181,7 @@ async function handleRequest(
       );
       const response: StatusResponse = {
         ...data,
+        speaking: speech.speaking,
         file: config.pdfFileName,
         connected: true,
       };
@@ -247,29 +254,50 @@ async function handleRequest(
         return;
       }
 
+      if (speech.speaking) {
+        sendError(res, 409, "Speech is already in progress.");
+        return;
+      }
       if (!bridge.isConnected()) {
         throw new BrowserNotConnectedError();
       }
 
-      const wavBuffer = await synthesizeSpeech(
-        body.text,
-        config.speechApiBaseUrl,
-      );
-      const playResult = await bridge.sendCommand<PlayAudioData>(
-        {
-          type: "playAudio",
-          audioBase64: wavBuffer.toString("base64"),
-          mimeType: "audio/wav",
-        },
-        SPEAK_TIMEOUT_MS,
-      );
+      speech.speaking = true;
+      try {
+        // 1 文ずつ合成し、できた順にブラウザへ送る。
+        // ブラウザは届いた順に再生し、各文の再生が終わったときに応答する。
+        const playbacks: Promise<PlayAudioData>[] = [];
+        for (const sentence of splitSentences(body.text)) {
+          const wavBuffer = await synthesizeSpeech(
+            sentence,
+            config.speechApiBaseUrl,
+          );
+          const playback = bridge.sendCommand<PlayAudioData>(
+            {
+              type: "playAudio",
+              audioBase64: wavBuffer.toString("base64"),
+              mimeType: "audio/wav",
+              // 文の間をあける。最初の文は待たずに再生する。
+              delayMs: playbacks.length === 0 ? 0 : config.sentencePauseMs,
+            },
+            SPEAK_TIMEOUT_MS,
+          );
+          // 途中で合成に失敗した場合、送信済みの再生結果は待たない。
+          // そのとき未処理の reject にならないようにしておく。
+          playback.catch(() => undefined);
+          playbacks.push(playback);
+        }
+        const results = await Promise.all(playbacks);
 
-      const response: SpeakResponse = {
-        ok: true,
-        text: body.text.trim(),
-        durationMs: playResult.durationMs,
-      };
-      sendJson(res, 200, response);
+        const response: SpeakResponse = {
+          ok: true,
+          text: body.text.trim(),
+          durationMs: results.reduce((sum, r) => sum + r.durationMs, 0),
+        };
+        sendJson(res, 200, response);
+      } finally {
+        speech.speaking = false;
+      }
       return;
     }
 
