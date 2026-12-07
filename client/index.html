@@ -9,8 +9,6 @@
     <main
       class="stage"
       x-data="presenterApp()"
-      @keydown.window.arrow-right.prevent="nextPage()"
-      @keydown.window.arrow-left.prevent="prevPage()"
       @resize.window.debounce.150ms="rerenderCurrentPage()"
     >
       <canvas class="slide-canvas" x-ref="pdfCanvas" x-show="openedSlide !== null"></canvas>

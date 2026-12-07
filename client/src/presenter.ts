@@ -80,7 +80,6 @@ export interface PresenterAppData {
   loading: boolean;
   audioReady: boolean;
   speaking: boolean;
-  connected: boolean;
   currentPage: number;
   totalPages: number;
   errorMessage: string;
@@ -88,8 +87,6 @@ export interface PresenterAppData {
   openedSlide: number | null;
   init(): Promise<void>;
   enableAudio(): Promise<void>;
-  nextPage(): Promise<void>;
-  prevPage(): Promise<void>;
   rerenderCurrentPage(): Promise<void>;
 }
 
@@ -175,7 +172,6 @@ export function createPresenterApp(): PresenterAppData {
     loading: true,
     audioReady: false,
     speaking: false,
-    connected: false,
     currentPage: 1,
     totalPages: 0,
     errorMessage: "",
@@ -214,20 +210,6 @@ export function createPresenterApp(): PresenterAppData {
       } catch (err) {
         this.errorMessage = err instanceof Error ? err.message : String(err);
       }
-    },
-
-    async nextPage(this: PresenterAppData & AlpineMagicRefs): Promise<void> {
-      if (pdfDoc === null || this.currentPage >= this.totalPages) {
-        return;
-      }
-      await goToPage(this, this.currentPage + 1);
-    },
-
-    async prevPage(this: PresenterAppData & AlpineMagicRefs): Promise<void> {
-      if (pdfDoc === null || this.currentPage <= 1) {
-        return;
-      }
-      await goToPage(this, this.currentPage - 1);
     },
 
     async rerenderCurrentPage(
@@ -498,12 +480,7 @@ export function createPresenterApp(): PresenterAppData {
     const wsUrl = `${protocol}//${window.location.host}/ws`;
     ws = new WebSocket(wsUrl);
 
-    ws.addEventListener("open", () => {
-      app.connected = true;
-    });
-
     ws.addEventListener("close", () => {
-      app.connected = false;
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
       }
