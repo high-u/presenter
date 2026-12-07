@@ -66,6 +66,19 @@ CUDA_VISIBLE_DEVICES=0 \
   --truncation-factor 0.7
 ```
 
+MeanFlow 版（`irodori-tts-mf`）は 4 ステップで合成するため速い。ただし、数字や長い文で読み間違いが増えやすい。`--steps` と `--truncation-factor` は通常版用の設定なので指定しない。
+
+```
+CUDA_VISIBLE_DEVICES=0 \
+  ./bin/speech serve irodori-tts-mf \
+  --device Vulkan1 \
+  --host 0.0.0.0 \
+  --port 8081 \
+  --add-voice heroine=voices/heroine.voice.gguf \
+  --voice heroine \
+  --seed 42
+```
+
 ### presenter
 
 引数には、スライド（PDF）を置いたフォルダを指定する。フォルダ直下の PDF が一覧に並ぶ。

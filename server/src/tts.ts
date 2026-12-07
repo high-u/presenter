@@ -1,8 +1,11 @@
+const SENTENCE_END = /[。．！？!?]+(?=[」』）)]*$)/;
+
 export function splitSentences(text: string): string[] {
   return text
     .split(/(?<=[。．！？!?])(?![。．！？!?」』）)])|\r?\n/)
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence !== "");
+    .map((sentence) => sentence.trim().replace(SENTENCE_END, "").trim())
+    .filter((sentence) => sentence !== "")
+    .map((sentence) => `${sentence}。`);
 }
 
 export async function synthesizeSpeech(
